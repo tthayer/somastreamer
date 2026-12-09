@@ -9,11 +9,9 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.lifecycle.viewModelScope
 import com.thelightphone.sdk.InitialScreen
-import com.thelightphone.sdk.LightScreen
 import com.thelightphone.sdk.LightViewModel
 import com.thelightphone.sdk.SealedLightActivity
 import com.thelightphone.sdk.SimpleLightScreen
-import com.thelightphone.sdk.audio.DefaultLightAudio
 import com.thelightphone.sdk.ui.LightScrollView
 import com.thelightphone.sdk.ui.gridUnitsAsDp
 import kotlinx.coroutines.Dispatchers
@@ -52,19 +50,12 @@ class HomeScreenViewModel(
 }
 
 @InitialScreen
-class HomeScreen(private val sealedActivity: SealedLightActivity) : LightScreen<Unit, HomeScreenViewModel>(sealedActivity) {
+class HomeScreen(sealedActivity: SealedLightActivity) : SomaScreen<HomeScreenViewModel>(sealedActivity) {
 
     override val viewModelClass: Class<HomeScreenViewModel>
         get() = HomeScreenViewModel::class.java
 
     override fun createViewModel() = HomeScreenViewModel(lightContext.dataStore)
-
-    override fun willShow() {
-        super.willShow()
-        // Connects to (or reconnects with) the detached playback service. Idempotent,
-        // so re-showing this screen doesn't disturb a stream already playing.
-        RadioPlayer.attach(DefaultLightAudio(sealedActivity), lightContext.dataStore)
-    }
 
     override fun onScreenDestroy() {
         // Leaving the initial screen closes the tool. Detached playback keeps going;
@@ -87,7 +78,9 @@ class HomeScreen(private val sealedActivity: SealedLightActivity) : LightScreen<
                     SomaRow(
                         title = "Now Playing",
                         detail = listOf(station.title, radio.status.label()).filter { it.isNotBlank() }.joinToString(" · "),
-                        onClick = tunedChannel?.let { channel -> { openStation(channel, uiState.quality) } },
+                        // Already tuned: just show its screen. Only picking a
+                        // station from the lists below tunes it.
+                        onClick = tunedChannel?.let { channel -> { showStation(channel, uiState.quality) } },
                     )
                     SectionRule()
                 }
@@ -118,6 +111,13 @@ class HomeScreen(private val sealedActivity: SealedLightActivity) : LightScreen<
     }
 
     private fun openStation(channel: Channel, quality: StreamQuality) {
+        // A station is a live stream: selecting it tunes it and starts playback.
+        // Selecting the one that is already playing leaves it alone.
+        RadioPlayer.play(channel, quality)
+        showStation(channel, quality)
+    }
+
+    private fun showStation(channel: Channel, quality: StreamQuality) {
         navigateTo(screenFactory = { StationScreen(it, channel, quality) })
     }
 }

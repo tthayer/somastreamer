@@ -84,9 +84,9 @@ object RadioPlayer {
 
     /**
      * Connects to the detached playback service. Idempotent: screens can call it
-     * from `willShow` without disturbing a stream in progress. If the service is
-     * still playing from an earlier session, its station is relabelled from the
-     * last one this tool tuned.
+     * from `willShow` without disturbing a stream in progress. A surviving
+     * session is relabelled from the last tuned station, and a tune interrupted
+     * by [detach] is started again.
      */
     fun attach(audio: LightAudio, store: DataStore<Preferences>) {
         if (player != null) return
@@ -109,9 +109,19 @@ object RadioPlayer {
                 }
                 return@launch
             }
-            if (engine.currentMediaItemIndex.value != NO_MEDIA_ITEM && intent.value.station == null) {
+            if (intent.value.station == null) {
                 val tuned = withContext(Dispatchers.IO) { loadTuned(store) }
-                intent.value = Intent(station = tuned, wantsPlay = engine.isPlaying.value)
+                if (tuned != null) {
+                    intent.value = Intent(station = tuned, wantsPlay = engine.isPlaying.value)
+                }
+            }
+            // A tune interrupted by [detach] queued nothing. Pick it back up, and
+            // recover a stream the service dropped while the tool was away.
+            val want = intent.value
+            if (want.station != null && want.wantsPlay && want.failure == null &&
+                engine.currentMediaItemIndex.value == NO_MEDIA_ITEM
+            ) {
+                tuneJob = scope.launch { reconnect(engine, want.station) }
             }
             launch { engine.error.collect { it?.let(::onPlaybackError) } }
             combine(intent, engine.isPlaying, engine.error) { want, isPlaying, error ->
@@ -120,13 +130,33 @@ object RadioPlayer {
         }
     }
 
-    /** Tunes to [channel] at [quality] and starts playing. */
+    /**
+     * Tunes to [channel] at [quality] and starts playing. Selecting the station
+     * that is already playing (or tuning in) leaves it alone; selecting it after
+     * a stop or failure starts it again.
+     */
     fun play(channel: Channel, quality: StreamQuality) {
         val engine = player ?: return
+        val current = intent.value
+        if (current.station?.id == channel.id && current.failure == null &&
+            (engine.isPlaying.value || current.wantsPlay)
+        ) {
+            return
+        }
         val station = TunedStation(id = channel.id, title = channel.title)
         tuneJob?.cancel()
-        // Recently played means "since you tuned in", so a fresh tune starts a fresh list.
-        if (intent.value.station?.id != channel.id) SongLog.clear(channel.id)
+        if (current.station?.id != channel.id) {
+            // Switching stations: silence the old stream now rather than when the
+            // new playlist finally resolves, so the new station never appears to
+            // be playing over the old one's audio.
+            engine.stop()
+            engine.setMediaQueue(emptyList())
+            streams = emptyList()
+            streamIndex = 0
+            // Recently played means "since you tuned in", so a fresh tune starts
+            // a fresh list.
+            SongLog.clear(channel.id)
+        }
         intent.value = Intent(station = station, wantsPlay = true)
         tuneJob = scope.launch {
             if (resolveStreams(engine, channel, station, quality)) {
@@ -217,15 +247,30 @@ object RadioPlayer {
     }
 
     /**
-     * Disconnects this process from the playback service. Playback itself keeps
-     * going; stop it first with [togglePlayStop] to end it.
+     * Drops the detached controller while the app is in the background.
+     * Playback keeps going; [attach] reconnects and resumes mirroring.
+     *
+     * A detached controller is bound to the Activity that created it. If the
+     * system destroys that Activity after a long pause (the media service keeps
+     * the process alive), the framework forgets the binding, and releasing the
+     * controller later crashes in `unbindService` with "Service not registered".
+     * Releasing it here keeps every controller inside its Activity's lifetime.
      */
-    fun release() {
+    fun detach() {
         tuneJob?.cancel()
+        tuneJob = null
         mirror?.cancel()
         mirror = null
         player?.release()
         player = null
+    }
+
+    /**
+     * Disconnects this process from the playback service. Playback itself keeps
+     * going; stop it first with [togglePlayStop] to end it.
+     */
+    fun release() {
+        detach()
         streams = emptyList()
         streamIndex = 0
         intent.value = Intent()
@@ -256,7 +301,10 @@ object RadioPlayer {
         val want = intent.value
         val station = want.station ?: return
         Log.w(TAG, "playback error on mirror $streamIndex: ${error.kind} ${error.diagnostic}")
-        if (want.wantsPlay && error.kind == LightAudioErrorKind.Source && streamIndex + 1 < streams.size) {
+        // A stop, release, or already-reported failure can leave a stale error
+        // behind; only a stream we still want can fail over or surface.
+        if (!want.wantsPlay || want.failure != null) return
+        if (error.kind == LightAudioErrorKind.Source && streamIndex + 1 < streams.size) {
             streamIndex++
             queueCurrentStream(engine, station)
             return

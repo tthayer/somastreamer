@@ -38,6 +38,7 @@ somastreamer/
 | `SomaStreams.kt` | `.pls` parsing, picking a playlist for a stream quality, parsing ICY titles |
 | `SongLog.kt` | Tracks heard on each station since it was tuned, newest first (in memory) |
 | `RadioPlayer.kt` | Process-level engine over a **detached** `LightAudioPlayer`: play/stop, mirror fallback |
+| `SomaScreen.kt` | Screen base that holds the player controller while the app is in front |
 | `HomeScreen.kt` | Entry screen: now playing, favorites, all stations; settings button in the top bar |
 | `SettingsScreen.kt` | Stream quality, and an about line pointing at SomaFM |
 | `StationScreen.kt` | A station: description, current track, play/stop, favorite, recently played |
@@ -86,8 +87,15 @@ quality, and last-tuned station are stored locally on the phone.
 
 Playback uses the SDK's **detached** audio mode (`capabilities = ["detached-audio"]`
 in `lighttool.toml`), so the stream keeps playing after the tool is closed and shows
-up in the system media controls. When the tool is reopened it reconnects to the
-running session and labels it with the last station it tuned.
+up in the system media controls. Selecting a station starts it; when the tool is
+reopened it reconnects to the running session and labels it with the last station
+it tuned.
+
+The tool holds its controller only while it is in front. Leaving the tool releases
+the controller but not the stream: the SDK service keeps playing, and reopening
+reconnects. This keeps the controller inside the Activity that created it; a
+controller that outlives a destroyed Activity crashes on release with "Service not
+registered".
 
 The station screen's control plays or stops the stream; there is no pause. **Stop**
 ends the detached session, so nothing keeps a stream connection open in the

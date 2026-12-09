@@ -8,7 +8,6 @@ import androidx.compose.ui.Modifier
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.lifecycle.viewModelScope
-import com.thelightphone.sdk.LightScreen
 import com.thelightphone.sdk.LightViewModel
 import com.thelightphone.sdk.SealedLightActivity
 import com.thelightphone.sdk.SimpleLightScreen
@@ -40,7 +39,7 @@ class SettingsScreenViewModel(
 }
 
 /** Tool settings, plus a word about where the music comes from. */
-class SettingsScreen(sealedActivity: SealedLightActivity) : LightScreen<Unit, SettingsScreenViewModel>(sealedActivity) {
+class SettingsScreen(sealedActivity: SealedLightActivity) : SomaScreen<SettingsScreenViewModel>(sealedActivity) {
 
     override val viewModelClass: Class<SettingsScreenViewModel>
         get() = SettingsScreenViewModel::class.java

@@ -15,7 +15,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.lifecycle.viewModelScope
-import com.thelightphone.sdk.LightScreen
 import com.thelightphone.sdk.LightViewModel
 import com.thelightphone.sdk.SealedLightActivity
 import com.thelightphone.sdk.SimpleLightScreen
@@ -135,7 +134,7 @@ class StationScreen(
     sealedActivity: SealedLightActivity,
     private val channel: Channel,
     private val quality: StreamQuality,
-) : LightScreen<Unit, StationScreenViewModel>(sealedActivity) {
+) : SomaScreen<StationScreenViewModel>(sealedActivity) {
 
     override val viewModelClass: Class<StationScreenViewModel>
         get() = StationScreenViewModel::class.java
