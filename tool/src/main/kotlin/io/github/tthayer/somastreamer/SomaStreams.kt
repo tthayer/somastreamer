@@ -35,8 +35,12 @@ private val STREAM_TITLE = Regex("""StreamTitle='(.*?)';""", RegexOption.DOT_MAT
  * with " - "; a title with no separator is returned as the title alone. Null
  * when the block carries no track (station IDs and breaks send an empty title).
  */
-internal fun parseStreamTitle(metadata: String): Song? {
-    val raw = STREAM_TITLE.find(metadata)?.groupValues?.get(1)?.trim().orEmpty()
+internal fun parseStreamTitle(metadata: String): Song? =
+    parseIcyTitle(STREAM_TITLE.find(metadata)?.groupValues?.get(1))
+
+/** Splits the raw title from the playing stream or a station preview. */
+internal fun parseIcyTitle(title: String?): Song? {
+    val raw = title?.trim().orEmpty()
     if (raw.isEmpty()) return null
     val separator = raw.indexOf(" - ")
     return if (separator < 0) {

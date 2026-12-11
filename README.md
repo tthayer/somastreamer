@@ -50,7 +50,7 @@ somastreamer/
 |---|---|
 | Stations | None: the list ships with the tool (see below) |
 | Stream | `GET https://somafm.com/{id}{32,64,130}.pls` for the chosen quality, then play its `File1=` Icecast URL |
-| Now playing | Opens the station's 32k stream with `Icy-MetaData: 1`, reads up to the first metadata block (~45 KB), and hangs up. Every 30s while a station screen is open |
+| Now playing | For the tuned station, reads ICY metadata from the SDK playback connection. To preview a station that isn't playing, opens its 32k stream every 30s while the station screen is open and reads one metadata block. |
 
 The station list comes from the "AAC PLS (SSL)" links on
 https://somafm.com/listen/, which SomaFM publishes for media players. When SomaFM
@@ -67,13 +67,16 @@ mirror fails with a network error, the next one is tried before an error is show
 
 ### Now playing and recently played
 
-SomaFM's play-history feed is part of its closed API, so the tool reads the track
-from the stream itself: Icecast puts a `StreamTitle='Artist - Title'` block into
-the audio every `icy-metaint` bytes. The SDK's audio player doesn't expose those
-blocks, so the station screen makes its own short connection to read one. There's
-no album, and "Recently played" lists only the tracks the tool has seen since you
-tuned in, while a station screen was open. It resets when you tune to a different
-station or the tool's process ends.
+SomaFM sends the current track as an ICY `StreamTitle` alongside the audio.
+The station screen reads it through the SDK player for the tuned station, so it
+doesn't open a second stream for metadata during playback. It still previews
+stations that aren't playing. "Recently played" lists tracks the tool saw while
+a station screen was open; it resets when you tune to a different station or
+the tool's process ends.
+
+The detached player also sends the full live title to the LightOS lock screen,
+keeping `SomaFM` as the artist. If the stream explicitly clears the title, the
+lock screen shows the station name again.
 
 ## Privacy
 
