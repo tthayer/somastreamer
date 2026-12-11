@@ -20,3 +20,14 @@ ext["minSdk"] = 34
 ext["targetSdk"] = 36
 ext["jvmTarget"] = "17"
 ext["lintVersion"] = "31.12.3"
+
+// The vendored trust build looks for its format files at the root in the SDK
+// monorepo. In this standalone build those files live inside the submodule.
+findProject(":sdk:trust")?.let { trust ->
+    trust.plugins.withId("java") {
+        trust.extensions.configure<org.gradle.api.tasks.SourceSetContainer> {
+            named("main") { resources.srcDir(rootProject.file("light-sdk/trust-format")) }
+            named("test") { resources.srcDir(rootProject.file("light-sdk/signer/tests/vectors")) }
+        }
+    }
+}
