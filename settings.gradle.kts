@@ -83,9 +83,14 @@ include(":tool")
 
 // Dev-only: the LightOS emulator app and its server, grafted from the same
 // submodule when `withEmulator` is set. Lets you install the emulator + tool on
-// a desktop Android emulator and exercise the tool end-to-end. :sdk:emulator
-// needs :sdk:server (which only needs :sdk:shared, already included above).
+// a desktop Android emulator and exercise the tool end-to-end.
 if (withEmulator) {
+    include(":sdk:digest")
+    project(":sdk:digest").projectDir = file("light-sdk/sdk/digest")
+    include(":sdk:trust")
+    project(":sdk:trust").projectDir = file("light-sdk/sdk/trust")
+    include(":sdk:trust-apksig")
+    project(":sdk:trust-apksig").projectDir = file("light-sdk/sdk/trust-apksig")
     include(":sdk:server")
     project(":sdk:server").projectDir = file("light-sdk/sdk/server")
     include(":sdk:emulator")
