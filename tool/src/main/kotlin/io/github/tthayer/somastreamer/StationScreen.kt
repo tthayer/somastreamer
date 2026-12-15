@@ -32,12 +32,15 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-// SomaFM tracks run a few minutes. Each check opens the stream and reads ~45 KB
-// up to its first metadata block, so 30s keeps "now playing" current at a
-// small cost. Polling only runs while the screen is showing.
+// Preview an untuned station with a short read every 30s while the screen shows.
+// The tuned station already has a playback connection that carries its title.
 private const val SONG_POLL_MS = 30_000L
 private const val RECENT_SONGS = 8
 
@@ -56,7 +59,7 @@ class StationScreenViewModel(
     private val _uiState = MutableStateFlow(StationUiState())
     val uiState: StateFlow<StationUiState> = _uiState.asStateFlow()
 
-    private var poll: Job? = null
+    private var watchSongs: Job? = null
 
     /** Mirror URLs of the station's lowest-bitrate stream, used only to read titles. */
     private var titleStreams: List<String>? = null
@@ -66,32 +69,43 @@ class StationScreenViewModel(
         viewModelScope.launch(Dispatchers.IO) {
             _uiState.value = _uiState.value.copy(favorite = channel.id in loadFavorites(dataStore))
         }
-        poll?.cancel()
-        poll = viewModelScope.launch(Dispatchers.IO) {
-            while (isActive) {
-                loadSongs()
-                delay(SONG_POLL_MS)
-            }
+        watchSongs?.cancel()
+        watchSongs = viewModelScope.launch {
+            RadioPlayer.state
+                .map { it.usesPlaybackMetadata(channel.id) }
+                .distinctUntilChanged()
+                .collectLatest { tunedHere ->
+                    if (tunedHere) {
+                        RadioPlayer.state.map { it.song }.distinctUntilChanged().collect {
+                            showSong(Result.success(it))
+                        }
+                    } else {
+                        while (isActive) {
+                            val result = withContext(Dispatchers.IO) { withApi { api -> readTitle(api) } }
+                            showSong(result)
+                            delay(SONG_POLL_MS)
+                        }
+                    }
+                }
         }
     }
 
     override fun onScreenHide(screen: SimpleLightScreen<Unit>) {
-        stopPolling()
+        stopWatchingSongs()
         super.onScreenHide(screen)
     }
 
     // The SDK only delivers onScreenHide on navigation, not when the app is
-    // backgrounded, so a poll left running here would keep opening stream
-    // connections every 30s while the phone is locked. onResume re-shows the
-    // screen, which restarts the poll.
+    // backgrounded. Stop watching here too, so we don't poll previews while
+    // the phone is locked. onResume re-shows the screen.
     override fun onAppPause() {
         super.onAppPause()
-        stopPolling()
+        stopWatchingSongs()
     }
 
-    private fun stopPolling() {
-        poll?.cancel()
-        poll = null
+    private fun stopWatchingSongs() {
+        watchSongs?.cancel()
+        watchSongs = null
     }
 
     fun toggleFavorite() {
@@ -100,8 +114,7 @@ class StationScreenViewModel(
         viewModelScope.launch(Dispatchers.IO) { setFavorite(dataStore, channel.id, favorite) }
     }
 
-    private suspend fun loadSongs() {
-        val result = withApi { api -> readTitle(api) }
+    private fun showSong(result: Result<Song?>) {
         val nowSeconds = System.currentTimeMillis() / 1000
         result.getOrNull()?.let { SongLog.record(channel.id, it, nowSeconds) }
         _uiState.value = _uiState.value.copy(

@@ -13,6 +13,7 @@ import com.thelightphone.sdk.audio.LightAudioPlayerAvailability
 import com.thelightphone.sdk.audio.LightAudioSource
 import com.thelightphone.sdk.audio.LightMediaMetadata
 import com.thelightphone.sdk.audio.LightPlayerSpec
+import com.thelightphone.sdk.audio.LightStreamDisplay
 import com.thelightphone.sdk.audio.NO_MEDIA_ITEM
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -30,8 +31,12 @@ import kotlinx.coroutines.withContext
 data class RadioState(
     val station: TunedStation? = null,
     val status: RadioStatus = RadioStatus.Idle,
+    val song: Song? = null,
 ) {
     val isPlaying: Boolean get() = status == RadioStatus.Playing
+
+    internal fun usesPlaybackMetadata(channelId: String): Boolean =
+        station?.id == channelId && (status == RadioStatus.Connecting || isPlaying)
 }
 
 sealed interface RadioStatus {
@@ -92,7 +97,12 @@ object RadioPlayer {
         if (player != null) return
         dataStore = store
         val engine = try {
-            audio.newPlayer(LightPlayerSpec(playback = LightAudioPlayback.Detached))
+            audio.newPlayer(
+                LightPlayerSpec(
+                    playback = LightAudioPlayback.Detached,
+                    streamDisplay = LightStreamDisplay.IcyTitle,
+                ),
+            )
         } catch (error: Exception) {
             Log.e(TAG, "could not create the detached player", error)
             _state.value = RadioState(status = RadioStatus.Failed("Audio is unavailable."))
@@ -124,8 +134,21 @@ object RadioPlayer {
                 tuneJob = scope.launch { reconnect(engine, want.station) }
             }
             launch { engine.error.collect { it?.let(::onPlaybackError) } }
-            combine(intent, engine.isPlaying, engine.error) { want, isPlaying, error ->
-                RadioState(station = want.station, status = statusOf(want, isPlaying, error))
+            val currentSong = MutableStateFlow<Song?>(null)
+            launch {
+                engine.streamMetadata.collect { metadata ->
+                    // A URL-only update doesn't change the title; item resets do.
+                    if (metadata == null || metadata.title != null) {
+                        currentSong.value = parseIcyTitle(metadata?.title)
+                    }
+                }
+            }
+            combine(intent, engine.isPlaying, engine.error, engine.queue, currentSong) { want, isPlaying, error, queue, song ->
+                RadioState(
+                    station = want.station,
+                    status = statusOf(want, isPlaying, error),
+                    song = song.takeIf { want.wantsPlay && isPlaying && queue.singleOrNull()?.id == want.station?.id },
+                )
             }.collect { _state.value = it }
         }
     }
@@ -261,6 +284,7 @@ object RadioPlayer {
         tuneJob = null
         mirror?.cancel()
         mirror = null
+        _state.update { it.copy(song = null) }
         player?.release()
         player = null
     }
@@ -290,6 +314,7 @@ object RadioPlayer {
                 LightAudioItem(
                     source = LightAudioSource.UrlSource(url),
                     metadata = LightMediaMetadata(title = station.title, artist = ARTIST),
+                    id = station.id,
                 ),
             ),
         )

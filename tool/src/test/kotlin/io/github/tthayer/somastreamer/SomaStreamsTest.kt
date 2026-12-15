@@ -3,6 +3,7 @@ package io.github.tthayer.somastreamer
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -87,6 +88,26 @@ class SomaStreamsTest {
         assertEquals("Don't Stop Me Now", parseStreamTitle("StreamTitle='Queen - Don't Stop Me Now';")?.title)
         assertNull(parseStreamTitle("StreamTitle='';"))
         assertNull(parseStreamTitle(""))
+    }
+
+    @Test
+    fun `playback and preview interpret the same raw ICY title`() {
+        val raw = "Queen - Don't Stop - Me Now"
+        assertEquals(Song("Don't Stop - Me Now", "Queen", null), parseIcyTitle(raw))
+        assertEquals(parseStreamTitle("StreamTitle='$raw';"), parseIcyTitle(raw))
+        assertNull(parseIcyTitle(" "))
+        assertNull(parseIcyTitle(null))
+    }
+
+    @Test
+    fun `only the active station uses SDK playback metadata`() {
+        val tuned = TunedStation("groovesalad", "Groove Salad")
+        for (status in listOf(RadioStatus.Connecting, RadioStatus.Playing)) {
+            val state = RadioState(station = tuned, status = status)
+            assertTrue(state.usesPlaybackMetadata(tuned.id))
+            assertFalse(state.usesPlaybackMetadata("another-station"))
+        }
+        assertFalse(RadioState(station = tuned, status = RadioStatus.Stopped).usesPlaybackMetadata(tuned.id))
     }
 
     @Test
